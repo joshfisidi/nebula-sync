@@ -26,8 +26,10 @@ Default token: `nebula-dev-token` (override with env `NEBULA_SYNC_TOKEN`).
 
 ### Endpoints
 
+- `GET /bridge/handshake` (no auth; returns token + endpoint map for one-click web connect)
 - `GET /health`
 - `GET /source/current`
+- `GET /source/list?root=/absolute/path`
 - `POST /source/select` with JSON body: `{ "path": "/absolute/path" }`
 - `GET /graph/snapshot`
 
@@ -91,6 +93,10 @@ swift build
 swift run NebulaSync
 ```
 
+## Install notes (Gatekeeper + app translocation-safe)
+
+See `docs/INSTALL.md` for end-user install steps.
+
 ## Build artifact / DMG
 
 Scripts:
@@ -109,7 +115,16 @@ Run:
 
 See `docs/queue/` for task queue and progress log.
 
+## GitHub release (v0.1.0)
+
+```bash
+git tag v0.1.0
+git push origin main --tags
+gh release create v0.1.0 dist/NebulaSync.dmg \
+  --title "Nebula Sync v0.1.0" \
+  --notes "Initial Nebula Sync menu-bar bridge release."
+```
+
 ## Current blockers
 
-- No GitHub remote/release automation configured in this repo yet (credentials/repo target not provided).
 - Launch-at-login is currently placeholder UI toggle only (no SMAppService wiring yet).

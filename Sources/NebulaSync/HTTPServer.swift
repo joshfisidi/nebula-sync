@@ -74,7 +74,8 @@ final class HTTPServer {
         }
 
         let method = String(requestBits[0])
-        let path = String(requestBits[1])
+        let rawPath = String(requestBits[1])
+        let normalizedPath = URLComponents(string: "http://localhost\(rawPath)")?.path ?? rawPath
 
         let headers = Dictionary(uniqueKeysWithValues: headerLines.dropFirst().compactMap { line -> (String, String)? in
             let pieces = line.split(separator: ":", maxSplits: 1)
@@ -83,11 +84,34 @@ final class HTTPServer {
                     pieces[1].trimmingCharacters(in: .whitespaces))
         })
 
+        if method == "OPTIONS" {
+            return makeOptionsResponse()
+        }
+
+        if method == "GET", normalizedPath == "/bridge/handshake" {
+            let payload = state.read { s in
+                HandshakeResponse(
+                    ok: true,
+                    bridge: "nebula-sync",
+                    token: token,
+                    sourcePath: s.sourceURL?.path,
+                    endpoints: BridgeEndpoints(
+                        health: "/health",
+                        sourceCurrent: "/source/current",
+                        sourceSelect: "/source/select",
+                        sourceList: "/source/list",
+                        graphSnapshot: "/graph/snapshot"
+                    )
+                )
+            }
+            return makeResponse(status: 200, body: payload)
+        }
+
         guard headers["authorization"] == "Bearer \(token)" else {
             return makeResponse(status: 401, body: ErrorResponse(error: "Unauthorized"))
         }
 
-        switch (method, path) {
+        switch (method, normalizedPath) {
         case ("GET", "/health"):
             let current = state.read { s in
                 HealthResponse(ok: true, running: s.running, sourcePath: s.sourceURL?.path, timestamp: ISO8601DateFormatter().string(from: Date()))
@@ -97,6 +121,11 @@ final class HTTPServer {
         case ("GET", "/source/current"):
             let source = state.read { s in SourceResponse(sourcePath: s.sourceURL?.path) }
             return makeResponse(status: 200, body: source)
+
+        case ("GET", "/source/list"):
+            let basePath = sourceListBasePath(from: rawPath, fallback: state.read { $0.sourceURL?.path ?? NSHomeDirectory() })
+            let list = listFolders(basePath: basePath)
+            return makeResponse(status: 200, body: list)
 
         case ("POST", "/source/select"):
             guard let bodyData = bodyPart.data(using: .utf8),
@@ -126,9 +155,43 @@ final class HTTPServer {
         }
     }
 
+    private func sourceListBasePath(from rawPath: String, fallback: String) -> String {
+        guard let components = URLComponents(string: "http://localhost\(rawPath)"),
+              let base = components.queryItems?.first(where: { $0.name == "root" })?.value,
+              !base.isEmpty else {
+            return fallback
+        }
+        return base
+    }
+
+    private func listFolders(basePath: String) -> SourceListResponse {
+        let url = URL(fileURLWithPath: basePath)
+        let fm = FileManager.default
+        let entries = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+
+        let folders = entries.compactMap { item -> SourceFolder? in
+            let values = try? item.resourceValues(forKeys: [.isDirectoryKey])
+            guard values?.isDirectory == true else { return nil }
+            return SourceFolder(name: item.lastPathComponent, path: item.path)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+        return SourceListResponse(base: basePath, folders: folders)
+    }
+
+    private func makeOptionsResponse() -> Data {
+        var response = "HTTP/1.1 204 No Content\r\n"
+        response += "Access-Control-Allow-Origin: *\r\n"
+        response += "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\n"
+        response += "Access-Control-Allow-Headers: Authorization,Content-Type\r\n"
+        response += "Connection: close\r\n\r\n"
+        return Data(response.utf8)
+    }
+
     private func makeResponse<T: Encodable>(status: Int, body: T) -> Data {
         let statusText: String = switch status {
         case 200: "OK"
+        case 204: "No Content"
         case 400: "Bad Request"
         case 401: "Unauthorized"
         case 404: "Not Found"
@@ -139,6 +202,9 @@ final class HTTPServer {
         var response = "HTTP/1.1 \(status) \(statusText)\r\n"
         response += "Content-Type: application/json\r\n"
         response += "Content-Length: \(jsonData.count)\r\n"
+        response += "Access-Control-Allow-Origin: *\r\n"
+        response += "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\n"
+        response += "Access-Control-Allow-Headers: Authorization,Content-Type\r\n"
         response += "Connection: close\r\n\r\n"
 
         return Data(response.utf8) + jsonData

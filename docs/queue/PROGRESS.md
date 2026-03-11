@@ -8,6 +8,10 @@
 - Added deterministic tree snapshot indexer + excludes.
 - Added README with browser/web interoperability notes.
 - Added packaging scripts for `.app` bundle and `.dmg` artifact.
+- Added bridge handshake endpoint (`/bridge/handshake`) + CORS headers for browser integration.
+- Added source listing endpoint (`/source/list`) for folder picker UX.
+- Added Gatekeeper-safe install guide (`docs/INSTALL.md`).
+- Added signing/notarization placeholder scripts (`Scripts/sign_app.sh`, `Scripts/notarize_dmg.sh`).
 - Initialized git and created initial commit.
 
 ## Known Constraints
